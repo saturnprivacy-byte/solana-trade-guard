@@ -1,0 +1,567 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RDX Solana Pre-Trade &amp; Tokenized Stocks Guard</title>
+<meta name="description" content="Pre-trade risk terminal for Solana swaps: price impact, mint and freeze authority, MEV, tokenized stocks and new pools. Market data by CoinGecko API.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#0e141b; --panel:#141c25; --panel2:#1a2430; --line:#243040; --line2:#33445a;
+  --text:#d9e1ea; --muted:#8c9bad; --faint:#64748a;
+  --brand:#8fb6ee; --brand-ink:#0b1420;
+  --safe:#3dbd8f; --reduce:#f0a142; --block:#ef5b5b;
+  --safe-bg:rgba(61,189,143,.11); --reduce-bg:rgba(240,161,66,.11); --block-bg:rgba(239,91,91,.12);
+  --sans:"IBM Plex Sans",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  --mono:"IBM Plex Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  --r:6px;
+}
+*{box-sizing:border-box}
+html{color-scheme:dark}
+body{margin:0;background:var(--bg);color:var(--text);font:14px/1.5 var(--sans);-webkit-font-smoothing:antialiased}
+a{color:var(--brand);text-underline-offset:2px}
+a:hover{color:#b7d1f5}
+h1,h2,h3,p{margin:0}
+button,input{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--brand);outline-offset:2px}
+.mono,.num{font-family:var(--mono);font-variant-numeric:tabular-nums}
+
+/* top bar */
+.top{display:flex;flex-wrap:wrap;align-items:center;gap:14px 24px;padding:14px 24px;border-bottom:1px solid var(--line);background:var(--panel)}
+.brand{display:flex;align-items:center;gap:12px;margin-right:auto}
+.brand svg{flex:none}
+.brand h1{font-size:15px;font-weight:600;letter-spacing:.1px}
+.brand p{font-size:12px;color:var(--muted)}
+.feeds{display:flex;flex-wrap:wrap;gap:6px;list-style:none;margin:0;padding:0}
+.feeds li{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);padding:3px 9px;border:1px solid var(--line);border-radius:99px}
+.feeds i{width:7px;height:7px;border-radius:50%;background:var(--faint)}
+.feeds .ok i{background:var(--safe)} .feeds .warn i{background:var(--reduce)}
+.paybtn{display:flex;align-items:center;gap:9px;background:transparent;border:1px solid var(--line2);border-radius:var(--r);padding:7px 11px;cursor:pointer;font-size:12.5px}
+.paybtn:hover{border-color:var(--brand)}
+.paybtn .sw{width:26px;height:14px;border-radius:99px;background:var(--line2);position:relative;flex:none}
+.paybtn .sw::after{content:"";position:absolute;top:2px;left:2px;width:10px;height:10px;border-radius:50%;background:var(--muted)}
+.paybtn[aria-pressed=true]{border-color:var(--brand)}
+.paybtn[aria-pressed=true] .sw{background:var(--brand)}
+.paybtn[aria-pressed=true] .sw::after{left:14px;background:var(--brand-ink)}
+.tag{font-size:11px;color:var(--brand);border:1px solid var(--line2);border-radius:4px;padding:0 5px}
+
+/* tabs */
+.tabs{display:flex;gap:4px;padding:0 24px;border-bottom:1px solid var(--line);background:var(--panel);overflow-x:auto}
+.tabs button{background:none;border:0;border-bottom:2px solid transparent;color:var(--muted);padding:11px 14px;cursor:pointer;white-space:nowrap;font-weight:500}
+.tabs button:hover{color:var(--text)}
+.tabs button[aria-selected=true]{color:var(--text);border-bottom-color:var(--brand)}
+.count{font:500 11px var(--mono);background:var(--panel2);border-radius:99px;padding:1px 7px;margin-left:6px;color:var(--brand)}
+
+main{max-width:1280px;margin:0 auto;padding:20px 24px 48px}
+.tabpanel[hidden]{display:none}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:var(--r)}
+.layout{display:grid;grid-template-columns:340px minmax(0,1fr);gap:20px;align-items:start}
+
+/* form */
+.form{padding:18px;display:grid;gap:10px}
+label{font-size:12.5px;color:var(--muted);font-weight:500}
+input[type=text],input[type=number]{width:100%;background:var(--bg);border:1px solid var(--line2);border-radius:var(--r);padding:9px 10px;font-family:var(--mono);font-size:13px}
+input::placeholder{color:var(--faint)}
+.sizewrap{position:relative}.sizewrap span{position:absolute;left:10px;top:50%;transform:translateY(-50%);color:var(--muted);font-family:var(--mono)}
+.sizewrap input{padding-left:24px}
+.row{display:flex;flex-wrap:wrap;gap:6px}
+.chip{background:var(--panel2);border:1px solid var(--line);border-radius:99px;padding:3px 11px;font-size:12.5px;cursor:pointer}
+.chip:hover:not(:disabled){border-color:var(--brand)}
+.chip:disabled{opacity:.45;cursor:not-allowed}
+.check{display:flex;align-items:center;gap:8px;color:var(--text);font-weight:400}
+.check:has(input:disabled){color:var(--faint)}
+.primary{background:var(--brand);color:var(--brand-ink);border:0;border-radius:var(--r);padding:10px 14px;font-weight:600;cursor:pointer}
+.primary:hover{background:#a7c6f2}.primary:disabled{opacity:.6;cursor:progress}
+.ghost{background:transparent;border:1px solid var(--line2);border-radius:var(--r);padding:7px 12px;cursor:pointer}
+.ghost:hover{border-color:var(--brand)}
+.fine{font-size:12px;color:var(--faint)}
+
+/* results */
+.empty{padding:36px 28px;color:var(--muted);max-width:60ch}
+.empty h2{color:var(--text);font-size:16px;margin-bottom:6px}
+.err{border-left:3px solid var(--block);background:var(--block-bg);padding:14px 16px;border-radius:var(--r)}
+.err strong{display:block;margin-bottom:2px}
+.verdict{border-left:4px solid var(--c);padding:20px 22px;background:linear-gradient(90deg,var(--cbg),transparent 70%)}
+.verdict.safe{--c:var(--safe);--cbg:var(--safe-bg)}.verdict.reduce{--c:var(--reduce);--cbg:var(--reduce-bg)}.verdict.block{--c:var(--block);--cbg:var(--block-bg)}
+.v-head{display:flex;flex-wrap:wrap;justify-content:space-between;gap:12px 24px}
+.v-title{font-size:34px;line-height:1.1;font-weight:600;color:var(--c)}
+.v-code{font:12px var(--mono);color:var(--muted);margin-top:4px}
+.v-token{display:flex;align-items:center;gap:8px;flex-wrap:wrap;align-self:flex-start}
+.v-token img{width:28px;height:28px;border-radius:50%;background:var(--panel2)}
+.v-token span{color:var(--muted)}
+.v-token code{font:12px var(--mono);color:var(--muted);background:var(--bg);border:1px solid var(--line);border-radius:4px;padding:1px 6px}
+.v-reason{margin-top:12px;max-width:70ch}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:1px;background:var(--line);border:1px solid var(--line);border-radius:var(--r);margin-top:18px;overflow:hidden}
+.stats div{background:var(--panel);padding:10px 12px}
+.stats dt{font-size:12px;color:var(--muted)}
+.stats dd{margin:2px 0 0;font:500 17px var(--mono)}
+.ladder{margin:26px 6px 4px}
+.track{position:relative;display:flex;height:10px;border-radius:99px;overflow:visible}
+.track i{display:block;height:100%}
+.track i:first-child{border-radius:99px 0 0 99px}.track i:nth-child(3){border-radius:0 99px 99px 0}
+.z-safe{background:var(--safe);opacity:.55}.z-reduce{background:var(--reduce);opacity:.55}.z-block{background:var(--block);opacity:.55}
+.mark{position:absolute;top:-6px;width:3px;height:22px;background:var(--text);border-radius:2px;transform:translateX(-50%)}
+.mark span{position:absolute;bottom:26px;left:50%;transform:translateX(-50%);font:500 12px var(--mono);white-space:nowrap;background:var(--panel2);border:1px solid var(--line2);border-radius:4px;padding:1px 6px}
+.ticks{position:relative;height:18px;margin-top:8px;font:11px var(--mono);color:var(--faint)}
+.ticks span{position:absolute;transform:translateX(-50%)}
+.section{margin-top:20px}
+.section h3{font-size:13px;font-weight:600;padding:0 2px 8px;color:var(--muted)}
+.flags{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+.flags li{display:grid;grid-template-columns:auto 1fr auto;gap:4px 12px;align-items:baseline;padding:9px 12px;border-radius:var(--r);background:var(--panel);border:1px solid var(--line);border-left:3px solid var(--line2)}
+.flags .critical{border-left-color:var(--block)}.flags .warning{border-left-color:var(--reduce)}
+.flags code{font:500 12px var(--mono)}
+.flags .critical code{color:var(--block)}.flags .warning code{color:var(--reduce)}
+.flags a,.mt a{font-size:12px;white-space:nowrap}
+.clear{padding:10px 12px;border-radius:var(--r);background:var(--safe-bg);border:1px solid var(--line)}
+.scroll{overflow-x:auto;border:1px solid var(--line);border-radius:var(--r);background:var(--panel)}
+table{width:100%;border-collapse:collapse}
+th,td{padding:9px 12px;text-align:left;border-bottom:1px solid var(--line);vertical-align:baseline}
+tbody tr:last-child th,tbody tr:last-child td{border-bottom:0}
+thead th{font-size:12px;font-weight:500;color:var(--muted);background:var(--panel2);white-space:nowrap}
+.mt th{font-weight:400;color:var(--muted)}
+.mt td:nth-child(2){font-family:var(--mono);font-variant-numeric:tabular-nums}
+.mt .m-critical td:nth-child(2){color:var(--block)}.mt .m-warn td:nth-child(2){color:var(--reduce)}.mt .m-ok td:nth-child(2){color:var(--safe)}
+.r{text-align:right}
+.note{margin-top:14px;padding:12px 14px;border:1px dashed var(--line2);border-radius:var(--r);color:var(--muted)}
+.note b{color:var(--text);font-weight:600}
+.warns{margin-top:12px;font-size:12.5px;color:var(--muted)}
+.attr{margin-top:14px;font-size:12px;color:var(--faint)}
+.busy{padding:36px 28px;color:var(--muted)}
+.busy::before{content:"";display:inline-block;width:12px;height:12px;margin-right:10px;border:2px solid var(--line2);border-top-color:var(--brand);border-radius:50%;animation:spin .8s linear infinite;vertical-align:-2px}
+@keyframes spin{to{transform:rotate(360deg)}}
+
+/* tables of assets and pools */
+.bar{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center;justify-content:space-between;margin-bottom:12px}
+.bar h2{font-size:16px}
+.sum{display:flex;flex-wrap:wrap;gap:6px 16px;color:var(--muted);font-size:13px}
+.sum b{color:var(--text);font-family:var(--mono);font-weight:500}
+.pos{color:var(--safe)}.neg{color:var(--block)}
+.sym{font-weight:600}.sub{display:block;font-size:12px;color:var(--muted);max-width:26ch;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.badge{display:inline-block;font-size:11.5px;padding:0 7px;border-radius:4px;margin:0 4px 2px 0;border:1px solid var(--line2)}
+.b-crit{color:var(--block);border-color:rgba(239,91,91,.5)}.b-warn{color:var(--reduce);border-color:rgba(240,161,66,.5)}.b-info{color:var(--muted)}
+tr.alert-crit td:first-child{box-shadow:inset 3px 0 var(--block)}tr.alert-warn td:first-child{box-shadow:inset 3px 0 var(--reduce)}
+.srcs{margin-top:12px;display:grid;gap:4px;font-size:12.5px;color:var(--muted)}
+.cols{display:grid;grid-template-columns:minmax(0,1fr) 380px;gap:20px;align-items:start}
+.tg{padding:16px}
+.tg h3{font-size:14px;margin-bottom:4px}
+.bubble{margin-top:14px;background:#1b2a3b;border:1px solid var(--line2);border-radius:12px 12px 12px 3px;padding:12px 14px;font-size:13px;white-space:pre-wrap;word-break:break-word;max-height:560px;overflow:auto}
+.bubble:empty{display:none}
+
+/* payment dialog */
+dialog{background:var(--panel);color:var(--text);border:1px solid var(--line2);border-radius:var(--r);padding:0;width:min(520px,calc(100vw - 32px))}
+dialog::backdrop{background:rgba(5,9,14,.7)}
+.dlg{padding:20px;display:grid;gap:12px}
+.dlg header{display:flex;justify-content:space-between;gap:12px;align-items:start}
+.dlg h2{font-size:16px;line-height:1.3}
+.dlg dl{display:grid;grid-template-columns:auto 1fr;gap:6px 14px;margin:0;font-size:13px}
+.dlg dt{color:var(--muted)}.dlg dd{margin:0;font:12px var(--mono);word-break:break-all}
+.x{background:none;border:0;color:var(--muted);font-size:22px;line-height:1;cursor:pointer;padding:0 4px}
+.pr{padding:10px 12px;border-radius:var(--r);font-size:13px;background:var(--bg);border:1px solid var(--line)}
+.pr.ok{border-color:var(--safe);color:var(--safe)}.pr.bad{border-color:var(--block)}
+
+@media (max-width:980px){.layout,.cols{grid-template-columns:1fr}.top,.tabs,main{padding-left:14px;padding-right:14px}.v-title{font-size:28px}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="brand">
+    <svg width="30" height="30" viewBox="0 0 30 30" fill="none" aria-hidden="true"><path d="M15 2.5 26 7v8c0 6-4.6 10.2-11 12.5C8.600 25.200 4 21 4 15V7l11-4.500Z" stroke="#8fb6ee" stroke-width="1.600"/><path d="M10 15.500 13.500 19 20.500 11" stroke="#8fb6ee" stroke-width="1.800" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    <div><h1>RDX Solana Pre-Trade &amp; Tokenized Stocks Guard</h1><p>Check the pool before you swap</p></div>
+  </div>
+  <ul class="feeds" id="feeds" aria-label="Data feed status"></ul>
+  <button class="paybtn" id="payBtn" type="button" aria-pressed="false">
+    <span class="sw" aria-hidden="true"></span>Simulate Solana SPL-USDC Pay-Per-Audit ($0.02)<span class="tag">Stretch</span>
+  </button>
+</header>
+
+<div class="tabs" role="tablist" aria-label="Terminal sections">
+  <button role="tab" id="t-guard" aria-selected="true" aria-controls="p-guard" data-tab="guard">Pre-Trade Swap &amp; Rug Guard</button>
+  <button role="tab" id="t-stocks" aria-selected="false" aria-controls="p-stocks" data-tab="stocks">Tokenized Stocks &amp; RWA</button>
+  <button role="tab" id="t-pools" aria-selected="false" aria-controls="p-pools" data-tab="pools">New Pools &amp; Telegram Brief<span class="count" id="poolCount" hidden></span></button>
+</div>
+
+<main>
+  <section class="tabpanel" id="p-guard" role="tabpanel" aria-labelledby="t-guard">
+    <div class="layout">
+      <form class="panel form" id="auditForm" autocomplete="off">
+        <label for="mint">Token mint address</label>
+        <input type="text" id="mint" placeholder="Paste a Solana SPL mint" spellcheck="false" required minlength="32" maxlength="44">
+        <div class="row" id="presets" aria-label="Preset tokens"></div>
+        <label for="size">Trade size (USD)</label>
+        <div class="sizewrap"><span>$</span><input type="number" id="size" value="1000" min="1" step="any" required></div>
+        <div class="row" id="sizeChips"></div>
+        <label class="check"><input type="checkbox" id="aiNote" disabled> Add an AI desk note</label>
+        <button class="primary" id="runBtn" type="submit">Run pre-trade audit</button>
+        <p class="fine" id="thresholdNote">Price impact is trade size divided by the best pool's liquidity.</p>
+      </form>
+      <div id="result" aria-live="polite">
+        <div class="panel empty">
+          <h2>No audit yet</h2>
+          <p>Enter a mint address and trade size, or tap a preset. The audit checks pool depth, mint and freeze authority, holder concentration, priority fees and MEV risk, then returns Execute, Reduce size or Block.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="tabpanel" id="p-stocks" role="tabpanel" aria-labelledby="t-stocks" hidden>
+    <div class="bar"><h2>Tokenized stocks &amp; RWA</h2><button class="ghost" id="stocksRefresh" type="button">Refresh</button></div>
+    <div id="stocks"><div class="busy">Loading market data…</div></div>
+  </section>
+
+  <section class="tabpanel" id="p-pools" role="tabpanel" aria-labelledby="t-pools" hidden>
+    <div class="cols">
+      <div>
+        <div class="bar"><h2>New Solana pools</h2><button class="ghost" id="poolsRefresh" type="button">Refresh</button></div>
+        <div id="pools"><div class="busy">Scanning new pools…</div></div>
+      </div>
+      <aside class="panel tg">
+        <h3>Telegram daily brief</h3>
+        <p class="fine">The same message the scheduled job sends: network fees, audited new pools, and tokenized-stock NAV gaps.</p>
+        <p style="margin-top:12px"><button class="primary" id="briefBtn" type="button">Preview Telegram brief</button></p>
+        <div class="bubble" id="bubble" aria-live="polite"></div>
+        <p class="fine" id="briefNote" style="margin-top:10px">Sending: run <span class="mono">python telegram_brief.py</span> or enable the daily GitHub Action.</p>
+      </aside>
+    </div>
+  </section>
+</main>
+
+<dialog id="payDialog" aria-labelledby="payTitle">
+  <div class="dlg">
+    <header><h2 id="payTitle">Simulate Solana SPL-USDC Pay-Per-Audit ($0.02)</h2><button class="x" id="payClose" type="button" aria-label="Close">×</button></header>
+    <p id="payIntro">Send 0.02 USDC to the merchant wallet, paste the transaction signature, and the server checks it on-chain with getTransaction before you run an audit. One payment buys one audit.</p>
+    <dl>
+      <dt>Merchant wallet</dt><dd id="payWallet">—</dd>
+      <dt>Amount</dt><dd id="payAmount">0.02 USDC</dd>
+      <dt>USDC mint</dt><dd id="payMint">—</dd>
+    </dl>
+    <p><a id="payLink" href="#" hidden>Open Solana Pay request in your wallet</a></p>
+    <label for="sig">Transaction signature</label>
+    <input type="text" id="sig" placeholder="Paste the payment signature" spellcheck="false" maxlength="120">
+    <div class="row"><button class="primary" id="verifyBtn" type="button">Verify on-chain</button><button class="ghost" id="payOff" type="button">Turn off pay-per-audit</button></div>
+    <div class="pr" id="payResult" role="status">Waiting for a signature.</div>
+  </div>
+</dialog>
+
+<script>
+(() => {
+"use strict";
+const $ = (s, r = document) => r.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const fin = n => n != null && isFinite(n);
+const num = (n, d = 2) => fin(n) ? Number(n).toLocaleString("en-US", {minimumFractionDigits: d, maximumFractionDigits: d}) : "—";
+const usd = n => { if (!fin(n)) return "—"; const a = Math.abs(n);
+  return a >= 1e9 ? `$${(n/1e9).toFixed(2)}B` : a >= 1e6 ? `$${(n/1e6).toFixed(2)}M` : a >= 1e3 ? `$${(n/1e3).toFixed(1)}K` : `$${n.toFixed(2)}`; };
+const price = n => !fin(n) ? "—" : n >= 1 ? `$${num(n, 2)}` : n >= 0.01 ? `$${n.toFixed(4)}` : `$${n.toFixed(9).replace(/0+$/, "")}`;
+const pct = (n, signed = false) => !fin(n) ? "—" : (n !== 0 && Math.abs(n) < 0.01) ? "<0.01%" : `${signed && n > 0 ? "+" : ""}${n.toFixed(2)}%`;
+const short = a => a ? `${a.slice(0, 4)}…${a.slice(-4)}` : "";
+const safeUrl = u => typeof u === "string" && /^https:\/\//i.test(u) ? u : null;
+const ext = (u, t) => safeUrl(u) ? `<a href="${esc(u)}" target="_blank" rel="noopener noreferrer">${esc(t)}</a>` : esc(t);
+const age = m => !fin(m) ? "—" : m < 90 ? `${Math.round(m)}m` : m < 2880 ? `${(m/60).toFixed(1)}h` : `${(m/1440).toFixed(1)}d`;
+
+async function api(path, opts) {
+  let r;
+  try { r = await fetch(path, opts); }
+  catch { const e = new Error("Could not reach the server. Check your connection and retry."); e.status = 0; throw e; }
+  let body = null; try { body = await r.json(); } catch {}
+  if (!r.ok) { const e = new Error((body && (body.message || body.detail || body.error)) || `Request failed (${r.status})`); e.status = r.status; e.body = body; throw e; }
+  return body;
+}
+
+let cfg = null, newestPool = null;
+const pay = {on: false, signature: null, verified: false};
+
+/* ---------- feeds, tabs ---------- */
+function setFeeds(extra) {
+  const c = cfg?.capabilities || {};
+  const items = [
+    [c.coingecko_key ? "CoinGecko API key" : "GeckoTerminal public data", c.coingecko_key ? "ok" : "warn"],
+    [c.rdx_authenticated ? "RDX feeds authenticated" : "RDX feeds unauthenticated", c.rdx_authenticated ? "ok" : "warn"],
+    [c.ai_notes ? "AI desk notes on" : "AI desk notes off", c.ai_notes ? "ok" : ""],
+    [c.telegram ? "Telegram configured" : "Telegram preview only", c.telegram ? "ok" : ""],
+  ];
+  if (extra) items.push(extra);
+  $("#feeds").innerHTML = items.map(([t, s]) => `<li class="${s}"><i></i>${esc(t)}</li>`).join("");
+}
+const tabs = ["guard", "stocks", "pools"], loaded = {};
+function showTab(name, push = true) {
+  if (!tabs.includes(name)) name = "guard";
+  tabs.forEach(t => { $(`#p-${t}`).hidden = t !== name; $(`#t-${t}`).setAttribute("aria-selected", String(t === name)); });
+  if (push) history.replaceState(null, "", `#${name}`);
+  if (name === "stocks" && !loaded.stocks) loadStocks();
+  if (name === "pools" && !loaded.pools) loadPools();
+}
+document.querySelectorAll("[data-tab]").forEach(b => b.addEventListener("click", () => showTab(b.dataset.tab)));
+
+/* ---------- audit ---------- */
+const VERDICTS = {
+  EXECUTE_SAFE: {cls: "safe", title: "Execute"},
+  REDUCE_SIZE: {cls: "reduce", title: "Reduce size"},
+  BLOCK_HIGH_RISK: {cls: "block", title: "Block"},
+};
+
+function renderError(e) {
+  const hint = e.status === 404 ? "Check the mint address, or try again once the token has been indexed."
+    : e.status === 422 ? "Enter a base58 mint address (32 to 44 characters) and a positive trade size."
+    : "Retry in a few seconds. No verdict was issued.";
+  $("#result").innerHTML = `<div class="err"><strong>Audit not completed</strong>${esc(e.message)} ${esc(hint)}</div>`;
+}
+
+function renderAudit(r) {
+  const v = VERDICTS[r.verdict] || VERDICTS.BLOCK_HIGH_RISK;
+  const t = cfg?.thresholds || {impact_warn_pct: 1, impact_block_pct: 5};
+  const max = Math.max(t.impact_block_pct * 2, 10);
+  const pos = Math.min(r.price_impact_pct, max) / max * 100;
+  const w = t.impact_warn_pct / max * 100, b = t.impact_block_pct / max * 100;
+  const pool = r.pool || {}, tok = r.token || {}, net = r.network;
+  const flags = r.red_flags || [];
+  const live = flags.filter(f => f.severity !== "info");
+  const impactLabel = r.price_impact_pct > max ? `${max}%+` : pct(r.price_impact_pct);
+
+  $("#result").innerHTML = `
+  <article class="panel verdict ${v.cls}">
+    <div class="v-head">
+      <div><div class="v-title">${esc(v.title)}</div><div class="v-code">${esc(r.verdict)}</div></div>
+      <div class="v-token">
+        ${safeUrl(tok.image_url) ? `<img src="${esc(tok.image_url)}" alt="" referrerpolicy="no-referrer" loading="lazy" onerror="this.remove()">` : ""}
+        <strong>${esc(tok.symbol || "Unknown token")}</strong><span>${esc(tok.name || "")}</span>
+        <code title="${esc(r.mint)}">${esc(short(r.mint))}</code>
+      </div>
+    </div>
+    <p class="v-reason">${esc(r.verdict_reason)}${r.suggested_trade_size_usd != null ? ` Suggested size: <b class="mono">${esc(usd(r.suggested_trade_size_usd))}</b>.` : ""}</p>
+    <dl class="stats">
+      <div><dt>Price impact</dt><dd>${esc(pct(r.price_impact_pct))}</dd></div>
+      <div><dt>Top pool liquidity</dt><dd>${esc(usd(pool.liquidity_usd))}</dd></div>
+      <div><dt>Trade size</dt><dd>${esc(usd(r.trade_size_usd))}</dd></div>
+      <div><dt>Priority fee (µ-lamports/CU)</dt><dd>${net && fin(net.priority_fee_micro_lamports) ? esc(num(net.priority_fee_micro_lamports, 0)) : "—"}</dd></div>
+    </dl>
+    <div class="ladder" role="img" aria-label="Price impact ${esc(pct(r.price_impact_pct))}. Reduce size from ${t.impact_warn_pct}%, block from ${t.impact_block_pct}%.">
+      <div class="track" style="--w:${w}">
+        <i class="z-safe" style="width:${w}%"></i><i class="z-reduce" style="width:${b - w}%"></i><i class="z-block" style="width:${100 - b}%"></i>
+        <b class="mark" style="left:${pos}%"><span>${esc(impactLabel)}</span></b>
+      </div>
+      <div class="ticks"><span style="left:0">0%</span><span style="left:${w}%">${t.impact_warn_pct}%</span><span style="left:${b}%">${t.impact_block_pct}%</span><span style="left:100%">${max}%+</span></div>
+    </div>
+  </article>
+
+  <div class="section"><h3>Red flags</h3>
+    ${live.length || flags.length ? `<ul class="flags">${flags.map(f => `<li class="${esc(f.severity)}"><code>${esc(f.code)}</code><span>${esc(f.message)}</span>${ext(f.source_url, "Source")}</li>`).join("")}</ul>` : `<div class="clear">No red flags raised at this trade size.</div>`}
+  </div>
+
+  <div class="section"><h3>Metrics and sources</h3>
+    <div class="scroll"><table class="mt"><tbody>
+      ${(r.metrics || []).map(m => `<tr class="m-${esc(m.status)}"><th scope="row">${esc(m.label)}</th><td>${esc(m.display)}</td><td>${ext(m.url, m.source)}</td></tr>`).join("")}
+    </tbody></table></div>
+  </div>
+
+  ${r.ai_note ? `<div class="note"><b>Desk note.</b> ${esc(r.ai_note)}</div>` : ""}
+  ${(r.warnings || []).length ? `<ul class="warns">${r.warnings.map(x => `<li>${esc(x)}</li>`).join("")}</ul>` : ""}
+  <p class="attr">${ext(r.attribution?.url, r.attribution?.label || "CoinGecko API")}. Constant-product estimate for a 50/50 pool: ${esc(pct(r.constant_product_impact_pct))}. Generated ${esc(r.generated_at)}. Automated screening, not financial advice.</p>`;
+
+  const src = net ? `Network: ${net.source}` : "Network data unavailable";
+  setFeeds([src, net ? "ok" : "warn"]);
+}
+
+function setBusy(on) {
+  $("#runBtn").disabled = on;
+  if (on) $("#result").innerHTML = `<div class="panel busy">Running audit: pools, authorities, holders, fees…</div>`;
+}
+
+async function runAudit() {
+  const mint = $("#mint").value.trim(), size = parseFloat($("#size").value);
+  if (pay.on && !pay.verified) return openPay("Verify a $0.02 USDC payment, then run the audit.");
+  setBusy(true);
+  try {
+    const q = new URLSearchParams({mint, size_usd: String(size), ai: String($("#aiNote").checked)});
+    const headers = pay.on && pay.signature ? {"X-Payment-Signature": pay.signature} : {};
+    const r = await api(`/api/pre-trade?${q}`, {headers});
+    renderAudit(r);
+    if (pay.on) { pay.signature = null; pay.verified = false; payStatus("Payment used for this audit. Pay again to run the next one."); }
+  } catch (e) {
+    if (e.status === 402) {
+      pay.on = true; pay.verified = false; syncPayBtn();
+      $("#result").innerHTML = `<div class="panel empty"><h2>Payment required</h2><p>This server charges $0.02 in USDC per audit.</p></div>`;
+      return openPay(e.body?.reason || "This server charges $0.02 USDC per audit. Pay, then verify the signature.");
+    }
+    renderError(e);
+  } finally { $("#runBtn").disabled = false; }
+}
+$("#auditForm").addEventListener("submit", ev => { ev.preventDefault(); runAudit(); });
+
+function auditMint(mint, size) {
+  if (!mint) return;
+  showTab("guard");
+  $("#mint").value = mint;
+  if (size) $("#size").value = size;
+  runAudit();
+}
+
+/* ---------- tokenized stocks ---------- */
+const ALERT = {
+  NAV_DISLOCATION: ["NAV gap", "b-crit"], NAV_WATCH: ["NAV watch", "b-warn"],
+  WIDE_SPREAD: ["Wide spread", "b-warn"], THIN_LIQUIDITY: ["Thin liquidity", "b-info"],
+};
+async function loadStocks() {
+  const box = $("#stocks");
+  box.innerHTML = `<div class="busy">Loading market data…</div>`;
+  try {
+    const d = await api("/api/tokenized-stocks");
+    loaded.stocks = true;
+    const s = d.summary, cg = d.sources.coingecko, rdx = d.sources.rdx_rwa;
+    const rows = d.rows.map(r => {
+      const cls = r.alerts.includes("NAV_DISLOCATION") ? "alert-crit" : r.alerts.some(a => a !== "THIN_LIQUIDITY") ? "alert-warn" : "";
+      const prem = r.nav_premium_pct;
+      return `<tr class="${cls}">
+        <td><span class="sym">${esc(r.symbol || "?")}</span><span class="sub">${esc(r.name || "")} · ${r.category === "rwa" ? "RWA" : "Stock"}</span></td>
+        <td class="num r">${esc(price(r.price_usd))}</td>
+        <td class="num r">${esc(fin(r.nav_price_usd) ? price(r.nav_price_usd) : "—")}</td>
+        <td class="num r ${fin(prem) && Math.abs(prem) >= d.thresholds.nav_alert_pct ? "neg" : ""}">${esc(pct(prem, true))}</td>
+        <td class="num r ${fin(r.change_24h_pct) ? (r.change_24h_pct >= 0 ? "pos" : "neg") : ""}">${esc(pct(r.change_24h_pct, true))}</td>
+        <td class="num r">${esc(usd(r.volume_24h_usd))}</td>
+        <td class="num r">${esc(fin(r.bid_ask_spread_pct) ? pct(r.bid_ask_spread_pct) : fin(r.range_24h_pct) ? pct(r.range_24h_pct) + " range" : "—")}</td>
+        <td>${esc(r.liquidity_tier)}${fin(r.rdx_liquidity_usd) ? ` <span class="sub mono">${esc(usd(r.rdx_liquidity_usd))} pool</span>` : ""}</td>
+        <td>${r.alerts.map(a => `<span class="badge ${ALERT[a]?.[1] || ""}">${esc(ALERT[a]?.[0] || a)}</span>`).join("") || '<span class="sub">None</span>'}
+            ${r.solana_mint ? `<button class="chip" data-audit="${esc(r.solana_mint)}" type="button">Audit</button>` : ""}</td>
+      </tr>`; }).join("");
+    box.innerHTML = `
+      <p class="sum"><span><b>${s.assets}</b> assets</span><span><b>${s.nav_dislocations}</b> NAV gaps (≥${d.thresholds.nav_alert_pct}%)</span><span><b>${s.nav_watch}</b> on watch</span><span><b>${s.wide_spreads}</b> wide spreads</span><span><b>${s.thin_liquidity}</b> thin</span></p>
+      <div class="scroll" style="margin-top:12px"><table>
+        <thead><tr><th>Asset</th><th class="r">Price</th><th class="r">NAV</th><th class="r">vs NAV</th><th class="r">24h</th><th class="r">Volume 24h</th><th class="r">Spread</th><th>Liquidity</th><th>Signals</th></tr></thead>
+        <tbody>${rows}</tbody></table></div>
+      <div class="srcs">
+        <span>CoinGecko markets: ${cg.ok ? "connected" : "no data"}${cg.stock_category ? ` (category ${esc(cg.stock_category)})` : ""}. ${ext(d.attribution?.url, d.attribution?.label || "CoinGecko API")}</span>
+        <span>RDX RWA analytics: ${rdx.ok ? "connected" : esc(rdx.error || "unavailable") + ". NAV premium needs this feed."} ${ext(rdx.url, "rwa.rdxdata.xyz")}</span>
+        <span>Premium is on-chain price divided by underlying NAV, minus 1. Spread is the volume-weighted CoinGecko ticker bid/ask spread.</span>
+      </div>`;
+  } catch (e) {
+    box.innerHTML = `<div class="err"><strong>Terminal unavailable</strong>${esc(e.message)} Retry in a few seconds.</div>`;
+  }
+}
+$("#stocksRefresh").addEventListener("click", loadStocks);
+
+/* ---------- new pools + telegram ---------- */
+async function loadPools() {
+  const box = $("#pools");
+  box.innerHTML = `<div class="busy">Scanning new pools…</div>`;
+  try {
+    const d = await api("/api/new-pools");
+    loaded.pools = true;
+    newestPool = d.pools.find(p => p.base_token_mint) || null;
+    syncNewest();
+    const c = $("#poolCount"); c.hidden = !d.count; c.textContent = d.count;
+    box.innerHTML = d.pools.length ? `
+      <div class="scroll"><table>
+        <thead><tr><th>Pool</th><th>DEX</th><th class="r">Liquidity</th><th class="r">Volume 24h</th><th class="r">FDV</th><th class="r">Age</th><th class="r">Buys / sells</th><th></th></tr></thead>
+        <tbody>${d.pools.map(p => `<tr>
+          <td>${ext(p.url, p.name || short(p.address))}</td><td>${esc(p.dex || "—")}</td>
+          <td class="num r">${esc(usd(p.liquidity_usd))}</td><td class="num r">${esc(usd(p.volume_24h_usd))}</td><td class="num r">${esc(usd(p.fdv_usd))}</td>
+          <td class="num r">${esc(age(p.age_minutes))}</td><td class="num r">${esc(p.buys_24h ?? "—")} / ${esc(p.sells_24h ?? "—")}</td>
+          <td>${p.base_token_mint ? `<button class="chip" data-audit="${esc(p.base_token_mint)}" type="button">Audit</button>` : ""}</td></tr>`).join("")}</tbody></table></div>
+      <p class="attr">Pools created in the last ${d.max_age_hours} hours with more than ${esc(usd(d.min_liquidity_usd))} liquidity. Source: ${esc(d.source)}. ${ext(d.attribution?.url, d.attribution?.label || "CoinGecko API")}.</p>`
+      : `<div class="panel empty"><h2>No qualifying pools</h2><p>Nothing launched in the last ${d.max_age_hours} hours has more than ${esc(usd(d.min_liquidity_usd))} liquidity. Refresh in a few minutes.</p></div>`;
+  } catch (e) {
+    box.innerHTML = `<div class="err"><strong>Scanner unavailable</strong>${esc(e.message)} Retry in a few seconds.</div>`;
+  }
+}
+$("#poolsRefresh").addEventListener("click", loadPools);
+
+function sanitizeTelegram(markup) {
+  const tpl = document.createElement("template"); tpl.innerHTML = markup;
+  const ok = new Set(["B", "I", "A", "CODE"]);
+  (function clean(node) {
+    [...node.childNodes].forEach(ch => {
+      if (ch.nodeType === 1) {
+        if (!ok.has(ch.tagName)) { ch.replaceWith(document.createTextNode(ch.textContent)); return; }
+        [...ch.attributes].forEach(a => { if (!(ch.tagName === "A" && a.name === "href" && /^https:\/\//i.test(a.value))) ch.removeAttribute(a.name); });
+        if (ch.tagName === "A") { ch.target = "_blank"; ch.rel = "noopener noreferrer"; }
+        clean(ch);
+      } else if (ch.nodeType !== 3) ch.remove();
+    });
+  })(tpl.content);
+  return tpl.innerHTML;
+}
+$("#briefBtn").addEventListener("click", async () => {
+  const btn = $("#briefBtn"), bubble = $("#bubble");
+  btn.disabled = true; btn.textContent = "Building brief…"; bubble.textContent = "";
+  try {
+    const d = await api(`/api/telegram-brief/preview?top_n=3&ai=${cfg?.capabilities?.ai_notes ? "true" : "false"}`);
+    bubble.innerHTML = sanitizeTelegram(d.html);
+  } catch (e) {
+    bubble.innerHTML = `<b>Preview failed.</b> ${esc(e.message)} Retry in a few seconds.`;
+  } finally { btn.disabled = false; btn.textContent = "Preview Telegram brief"; }
+});
+
+/* ---------- presets, size chips ---------- */
+function syncNewest() {
+  const b = $("#newestBtn"); if (!b) return;
+  b.disabled = !newestPool;
+  b.textContent = newestPool ? `New: ${newestPool.symbol || short(newestPool.base_token_mint)}` : "Newest pool";
+  b.dataset.mint = newestPool?.base_token_mint || "";
+}
+function buildPresets() {
+  const p = cfg.presets || {};
+  $("#presets").innerHTML = Object.entries(p).map(([k, m]) => `<button class="chip" type="button" data-mint="${esc(m)}">${esc(k)}</button>`).join("")
+    + `<button class="chip" id="newestBtn" type="button" disabled>Newest pool</button>`;
+  $("#sizeChips").innerHTML = [100, 1000, 10000, 50000].map(n => `<button class="chip" type="button" data-size="${n}">$${n.toLocaleString("en-US")}</button>`).join("");
+  syncNewest();
+}
+document.addEventListener("click", ev => {
+  const chip = ev.target.closest("button.chip"); if (!chip) return;
+  if (chip.dataset.audit) return auditMint(chip.dataset.audit);
+  if (chip.dataset.size) { $("#size").value = chip.dataset.size; return; }
+  if (chip.dataset.mint) auditMint(chip.dataset.mint);
+});
+
+/* ---------- pay-per-audit simulation ---------- */
+const dlg = $("#payDialog");
+function syncPayBtn() { $("#payBtn").setAttribute("aria-pressed", String(pay.on)); }
+function payStatus(msg, kind = "") { const el = $("#payResult"); el.textContent = msg; el.className = `pr ${kind}`; }
+function openPay(msg) {
+  const p = cfg?.payment || {};
+  $("#payWallet").textContent = p.merchant_wallet || "Not configured (set SOLANA_MERCHANT_WALLET on the server)";
+  $("#payAmount").textContent = `${p.price_usdc ?? 0.02} USDC`;
+  $("#payMint").textContent = p.usdc_mint || "";
+  const link = $("#payLink"); link.hidden = !p.solana_pay_url; if (p.solana_pay_url) link.href = p.solana_pay_url;
+  payStatus(msg || (pay.verified ? "Payment verified. Run the audit." : "Waiting for a signature."), pay.verified ? "ok" : "");
+  if (!dlg.open) dlg.showModal();
+  $("#sig").focus();
+}
+$("#payBtn").addEventListener("click", () => { pay.on = !pay.on; pay.verified = false; pay.signature = null; syncPayBtn(); if (pay.on) openPay(); });
+$("#payClose").addEventListener("click", () => dlg.close());
+$("#payOff").addEventListener("click", () => { pay.on = false; pay.verified = false; pay.signature = null; syncPayBtn(); dlg.close(); });
+$("#verifyBtn").addEventListener("click", async () => {
+  const sig = $("#sig").value.trim(); if (!sig) return payStatus("Paste the transaction signature first.", "bad");
+  const btn = $("#verifyBtn"); btn.disabled = true; payStatus("Checking the transaction on Solana…");
+  try {
+    const r = await api("/api/payments/verify", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({signature: sig})});
+    if (r.verified) { pay.verified = true; pay.signature = sig; payStatus(`Verified: ${r.received_usdc} USDC received. Close this window and run the audit.`, "ok"); }
+    else { pay.verified = false; pay.signature = null; payStatus(r.reason || "Payment not verified.", "bad"); }
+  } catch (e) { payStatus(e.message, "bad"); }
+  finally { btn.disabled = false; }
+});
+$("#sig").addEventListener("keydown", ev => { if (ev.key === "Enter") { ev.preventDefault(); $("#verifyBtn").click(); } });
+
+/* ---------- boot ---------- */
+(async function init() {
+  try {
+    cfg = await api("/api/config");
+  } catch (e) {
+    cfg = {capabilities: {}, presets: {}, thresholds: {}, payment: {}};
+    $("#result").innerHTML = `<div class="err"><strong>Server configuration unavailable</strong>${esc(e.message)}</div>`;
+  }
+  setFeeds();
+  buildPresets();
+  const t = cfg.thresholds || {};
+  if (t.impact_warn_pct) $("#thresholdNote").textContent = `Price impact is trade size divided by the best pool's liquidity. Reduce size from ${t.impact_warn_pct}%, block from ${t.impact_block_pct}%.`;
+  if (cfg.capabilities?.ai_notes) $("#aiNote").disabled = false;
+  if (cfg.payment?.required) { pay.on = true; syncPayBtn(); }
+  showTab(location.hash.slice(1), false);
+  loadPools();
+})();
+})();
+</script>
+</body>
+</html>
